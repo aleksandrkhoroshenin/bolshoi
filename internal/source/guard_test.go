@@ -20,13 +20,17 @@ func resp(status int, hdr map[string]string) *http.Response {
 
 func TestDetectProtectionFixtures(t *testing.T) {
 	cases := []struct {
-		file string
-		want ProtectionKind // "" — защиты нет
+		file   string
+		status int
+		want   ProtectionKind // "" — защиты нет
 	}{
-		{"captcha_smartcaptcha.html", ProtectionCaptcha},
-		{"queue_waiting_room.html", ProtectionQueue},
-		{"ddos_guard.html", ProtectionAntiBot},
-		{"clean_page.html", ""},
+		{"captcha_smartcaptcha.html", 200, ProtectionCaptcha},
+		{"queue_waiting_room.html", 200, ProtectionQueue},
+		{"ddos_guard.html", 200, ProtectionAntiBot},
+		// Как отвечал ticket.bolshoi.ru при разведке 2026-12-09.
+		{"qrator_challenge.html", 401, ProtectionAntiBot},
+		{"qrator_forbidden.html", 403, ProtectionAntiBot},
+		{"clean_page.html", 200, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
@@ -34,7 +38,7 @@ func TestDetectProtectionFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = DetectProtection(resp(200, nil), body)
+			err = DetectProtection(resp(tc.status, nil), body)
 			pe, ok := IsProtection(err)
 			if tc.want == "" {
 				if err != nil {
@@ -57,6 +61,8 @@ func TestDetectProtectionHeaders(t *testing.T) {
 		want   ProtectionKind
 	}{
 		{"429", 429, nil, ProtectionRateLimit},
+		{"401 без маркеров", 401, nil, ProtectionLogin},
+		{"qrator 401", 401, map[string]string{"Server": "QRATOR"}, ProtectionAntiBot},
 		{"cloudflare challenge", 403, map[string]string{"cf-mitigated": "challenge"}, ProtectionAntiBot},
 		{"ddos-guard 403", 403, map[string]string{"Server": "ddos-guard"}, ProtectionAntiBot},
 		{"redirect to queue", 302, map[string]string{"Location": "https://queue-it.net/?c=bolshoi"}, ProtectionQueue},

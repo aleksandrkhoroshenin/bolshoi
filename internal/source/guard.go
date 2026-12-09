@@ -62,6 +62,8 @@ var bodyMarkers = []marker{
 	{ProtectionAntiBot, "ddos-guard"},
 	{ProtectionAntiBot, "__qrator"},
 	{ProtectionAntiBot, "qrator"},
+	{ProtectionAntiBot, "/qrerror/"},
+	{ProtectionAntiBot, "доступ к сайту"},
 	{ProtectionAntiBot, "cf-chl"},
 	{ProtectionAntiBot, "challenge-platform"},
 	{ProtectionAntiBot, "just a moment..."},
@@ -86,18 +88,15 @@ func DetectProtection(resp *http.Response, body []byte) error {
 		return fail(ProtectionAntiBot, "заголовок cf-mitigated")
 	}
 	server := strings.ToLower(resp.Header.Get("Server"))
-	switch resp.StatusCode {
-	case http.StatusTooManyRequests:
-		return fail(ProtectionRateLimit, "HTTP 429")
-	case http.StatusUnauthorized:
-		return fail(ProtectionLogin, "HTTP 401")
-	}
-	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusServiceUnavailable {
+	if resp.StatusCode >= 400 {
 		for _, s := range []string{"ddos-guard", "cloudflare", "qrator", "servicepipe"} {
 			if strings.Contains(server, s) {
 				return fail(ProtectionAntiBot, "HTTP "+fmt.Sprint(resp.StatusCode)+" от "+server)
 			}
 		}
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return fail(ProtectionRateLimit, "HTTP 429")
 	}
 	if loc := strings.ToLower(resp.Header.Get("Location")); loc != "" {
 		for _, m := range bodyMarkers {
@@ -110,14 +109,16 @@ func DetectProtection(resp *http.Response, body []byte) error {
 	// Ищем маркеры только в HTML/тексте: в JSON-данных слово «captcha»
 	// может встретиться как обычное поле, это решим после разведки.
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if strings.Contains(ct, "json") {
-		return nil
-	}
-	lower := bytes.ToLower(body)
-	for _, m := range bodyMarkers {
-		if bytes.Contains(lower, []byte(m.needle)) {
-			return fail(m.kind, "в странице найдено «"+m.needle+"»")
+	if !strings.Contains(ct, "json") {
+		lower := bytes.ToLower(body)
+		for _, m := range bodyMarkers {
+			if bytes.Contains(lower, []byte(m.needle)) {
+				return fail(m.kind, "в странице найдено «"+m.needle+"»")
+			}
 		}
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fail(ProtectionLogin, "HTTP 401")
 	}
 	return nil
 }
